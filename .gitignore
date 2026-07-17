@@ -1,0 +1,17 @@
+.venv/
+.venv*/
+.python*/
+__pycache__/
+*.py[cod]
+Lib/
+Scripts/
+CACHEDIR.TAG
+*.legacy_*
+.idea/workspace.xml
+coverage/
+Fotos/
+recortes/
+dataset/
+.idea/
+.vscode/
+Visao/
