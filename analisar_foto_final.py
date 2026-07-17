@@ -30,12 +30,12 @@ CLASSES_OBJETOS = [
 ]
 
 # Configurações globais e parâmetros da Inteligência Artificial (Hiperparâmetros)
-IMG_SIZE = 120 # Tamanho em pixels (80x80) para o qual todas as imagens serão redimensionadas
-NUM_CLASSES = len(CLASSES_OBJETOS) # Quantidade total de categorias diferentes
-EPOCAS = 30 # Quantas vezes a IA vai ver todo o banco de imagens durante o treinamento
-BATCH_SIZE = 16 # Quantas imagens a IA processa por vez antes de atualizar seu aprendizado
-MIN_AMOSTRAS_POR_CLASSE = 10 # Mínimo de fotos necessárias de uma classe para permitir o treinamento
-VALIDATION_SPLIT = 0.2 # Porcentagem (20%) das imagens separadas apenas para testar a IA (não usadas no treino)
+IMG_SIZE = 120  # Tamanho em pixels (80x80) para o qual todas as imagens serão redimensionadas
+NUM_CLASSES = len(CLASSES_OBJETOS)  # Quantidade total de categorias diferentes
+EPOCAS = 30  # Quantas vezes a IA vai ver todo o banco de imagens durante o treinamento
+BATCH_SIZE = 16  # Quantas imagens a IA processa por vez antes de atualizar seu aprendizado
+MIN_AMOSTRAS_POR_CLASSE = 10  # Mínimo de fotos necessárias de uma classe para permitir o treinamento
+VALIDATION_SPLIT = 0.2  # Porcentagem (20%) das imagens separadas apenas para testar a IA (não usadas no treino)
 
 # Metadados usados exclusivamente para criar a interface gráfica (cores, textos e badges)
 # que exibe o resultado final das contagens na tela.
@@ -43,8 +43,8 @@ METADADOS_RESULTADO = {
     "ficha_branca_5": {
         "linhas": ["PECAS BRANCAS NUMERADAS"],
         "badge": "5",
-        "badge_bg": (243, 243, 243), # Cor de fundo (Formato BGR - Azul, Verde, Vermelho)
-        "badge_fg": (88, 94, 108),   # Cor do texto
+        "badge_bg": (243, 243, 243),  # Cor de fundo (Formato BGR - Azul, Verde, Vermelho)
+        "badge_fg": (88, 94, 108),  # Cor do texto
         "badge_borda": (201, 201, 201),
     },
     "ficha_vermelha_10": {
@@ -91,14 +91,15 @@ METADADOS_RESULTADO = {
     },
 }
 
+
 # Classe principal que gerencia tudo: câmera, pastas, banco de dados, IA e detecção
 class Analise:
     def __init__(
-        self,
-        pasta_destino=None,
-        pasta_recortes=None,
-        pasta_debug=None,
-        carregar_modelo=True,
+            self,
+            pasta_destino=None,
+            pasta_recortes=None,
+            pasta_debug=None,
+            carregar_modelo=True,
     ):
         # 1. Definições de caminhos - Descobre onde este arquivo de código está salvo
         # para criar as pastas de fotos, recortes e o banco de dados no mesmo local.
@@ -120,7 +121,7 @@ class Analise:
             os.makedirs(os.path.join(self.pasta_dataset, classe), exist_ok=True)
 
         # 3. Inicialização da câmera (UMA VEZ SÓ) - '0' geralmente é a webcam principal
-        self.imagem = cv2.VideoCapture(1) #Alterar aqui a camera a ser usada, zero é a camera padrão do pc
+        self.imagem = cv2.VideoCapture(1)  # Alterar aqui a camera a ser usada, zero é a camera padrão do pc
         # Força a resolução (se a câmera não suportar 1920x1080, ela usará a máxima possível)
         # self.imagem.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
         # self.imagem.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
@@ -132,11 +133,11 @@ class Analise:
         self.contagem = 0
         self.ruido_base = 0
         self.modelo = None
-        
+
         # Dicionários para facilitar a conversão entre o número da classe na IA e o nome legível
         self.indice_para_classe = {i: classe for i, (_, classe, _) in enumerate(CLASSES_OBJETOS)}
         self.classe_para_indice = {classe: i for i, classe in self.indice_para_classe.items()}
-        
+
         # Descobre o número da última foto recortada para não sobrescrever arquivos antigos
         self.indice_recorte = self._descobrir_proximo_indice(self.pasta_recortes)
 
@@ -168,7 +169,7 @@ class Analise:
         # Separa o blob em N regiões independentes, uma por peça
         labels = watershed(-dist, marcadores, mask=mascara_blob)
         return labels  # Cada peça isolada assume um valor numérico diferente (1, 2, 3...)
-            
+
     # Cria as tabelas no banco de dados SQLite caso ainda não existam
     def inicializar_banco(self):
         with sqlite3.connect(self.caminho_banco) as conexao:
@@ -176,36 +177,87 @@ class Analise:
             # Tabela que guarda as fotos que vão treinar a Inteligência Artificial
             cursor.execute(
                 """
-                CREATE TABLE IF NOT EXISTS dataset_imagens (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    classe TEXT NOT NULL,
-                    caminho_imagem TEXT NOT NULL UNIQUE,
-                    origem_captura TEXT,
-                    criado_em TEXT NOT NULL
+                CREATE TABLE IF NOT EXISTS dataset_imagens
+                (
+                    id
+                    INTEGER
+                    PRIMARY
+                    KEY
+                    AUTOINCREMENT,
+                    classe
+                    TEXT
+                    NOT
+                    NULL,
+                    caminho_imagem
+                    TEXT
+                    NOT
+                    NULL
+                    UNIQUE,
+                    origem_captura
+                    TEXT,
+                    criado_em
+                    TEXT
+                    NOT
+                    NULL
                 )
                 """
             )
             # Tabela que guarda o histórico geral de análises feitas (a foto tirada e o json do resultado)
             cursor.execute(
                 """
-                CREATE TABLE IF NOT EXISTS analises (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    caminho_foto TEXT NOT NULL,
-                    contagem_json TEXT NOT NULL,
-                    criado_em TEXT NOT NULL
+                CREATE TABLE IF NOT EXISTS analises
+                (
+                    id
+                    INTEGER
+                    PRIMARY
+                    KEY
+                    AUTOINCREMENT,
+                    caminho_foto
+                    TEXT
+                    NOT
+                    NULL,
+                    contagem_json
+                    TEXT
+                    NOT
+                    NULL,
+                    criado_em
+                    TEXT
+                    NOT
+                    NULL
                 )
                 """
             )
             # Tabela que guarda cada objeto individual recortado na análise
             cursor.execute(
                 """
-                CREATE TABLE IF NOT EXISTS analise_itens (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    analise_id INTEGER NOT NULL,
-                    caminho_recorte TEXT NOT NULL,
-                    classe_prevista TEXT NOT NULL,
-                    FOREIGN KEY (analise_id) REFERENCES analises (id)
+                CREATE TABLE IF NOT EXISTS analise_itens
+                (
+                    id
+                    INTEGER
+                    PRIMARY
+                    KEY
+                    AUTOINCREMENT,
+                    analise_id
+                    INTEGER
+                    NOT
+                    NULL,
+                    caminho_recorte
+                    TEXT
+                    NOT
+                    NULL,
+                    classe_prevista
+                    TEXT
+                    NOT
+                    NULL,
+                    FOREIGN
+                    KEY
+                (
+                    analise_id
+                ) REFERENCES analises
+                (
+                    id
                 )
+                    )
                 """
             )
             conexao.commit()
@@ -226,7 +278,7 @@ class Analise:
 
         print("Modelo TensorFlow carregado.")
 
-    # Lê a pasta de recortes para encontrar o maior número (ex: objeto_0042.png) 
+    # Lê a pasta de recortes para encontrar o maior número (ex: objeto_0042.png)
     # e retornar o próximo (43) para manter a sequência correta.
     def _descobrir_proximo_indice(self, pasta):
         maior_indice = -1
@@ -261,8 +313,8 @@ class Analise:
 
         # Converte a tela inteira para escala de cinza e aplica o filtro
         self.Cinza = cv2.cvtColor(self.frame, cv2.COLOR_BGR2GRAY)
-        self.blur = cv2.GaussianBlur(self.Cinza, (7, 7), 0) # Borra levemente para tirar ruídos (sujeiras)
-        self.bordas = cv2.Canny(self.blur, 20, 80) # Destaca apenas os contornos das coisas na imagem
+        self.blur = cv2.GaussianBlur(self.Cinza, (7, 7), 0)  # Borra levemente para tirar ruídos (sujeiras)
+        self.bordas = cv2.Canny(self.blur, 20, 80)  # Destaca apenas os contornos das coisas na imagem
 
         # Engrossa (dilate) e afina (erode) as bordas para fechar buracos nos contornos
         self.bordas = cv2.dilate(self.bordas, None, iterations=2)
@@ -339,8 +391,8 @@ class Analise:
             )
             registros = cursor.fetchall()
 
-        X = [] # Vai guardar as imagens em si (as matrizes)
-        y = [] # Vai guardar a qual classe cada imagem pertence (os gabaritos)
+        X = []  # Vai guardar as imagens em si (as matrizes)
+        y = []  # Vai guardar a qual classe cada imagem pertence (os gabaritos)
 
         for caminho_imagem, classe in registros:
             if not os.path.exists(caminho_imagem):
@@ -402,8 +454,8 @@ class Analise:
             # Isso aumenta artificialmente a quantidade de dados e ensina a IA a reconhecer
             # objetos em ângulos diferentes (ajudando a evitar decoreba).
             keras.layers.RandomFlip("horizontal_and_vertical"),
-            keras.layers.RandomRotation(0.2), # Gira a imagem em até 20%
-            keras.layers.RandomZoom(0.2),     # Aplica zoom in/out de até 20%
+            keras.layers.RandomRotation(0.2),  # Gira a imagem em até 20%
+            keras.layers.RandomZoom(0.2),  # Aplica zoom in/out de até 20%
             # --- FIM DO DATA AUGMENTATION ---
 
             # As camadas Conv2D e MaxPooling2D extraem características visuais
@@ -420,7 +472,8 @@ class Analise:
             # Achatamento da imagem para passar para a parte de classificação
             keras.layers.Flatten(),
             keras.layers.Dense(256, activation="relu"),
-            keras.layers.Dropout(0.5), # Ajuda a evitar o Overfitting (desliga 50% dos neurônios no treino para evitar que a rede "decore" a imagem exata)
+            keras.layers.Dropout(0.5),
+            # Ajuda a evitar o Overfitting (desliga 50% dos neurônios no treino para evitar que a rede "decore" a imagem exata)
 
             # Camada final de decisão (uma saída para cada classe possível)
             keras.layers.Dense(NUM_CLASSES, activation="softmax"),
@@ -498,8 +551,8 @@ class Analise:
             y,
             epochs=EPOCAS,
             batch_size=BATCH_SIZE,
-            validation_split=VALIDATION_SPLIT, # Usa 20% das fotos só pra checar a eficiência sem decorar
-            shuffle=True, # Embaralha as imagens a cada época
+            validation_split=VALIDATION_SPLIT,  # Usa 20% das fotos só pra checar a eficiência sem decorar
+            shuffle=True,  # Embaralha as imagens a cada época
             callbacks=callbacks,
             verbose=1,
         )
@@ -545,8 +598,11 @@ class Analise:
             else:
                 altura_obj, largura_obj = 0, 0
 
-            # 3. Execução do gatilho de desempate físico
+            # 3. Execução do gatilho de desempate físico (tamanho) - resolve confusão dentro da mesma cor
             classe, confianca = self.validar_desempate_fisico(classe, confianca, largura_obj, altura_obj)
+
+            # 4. Execução do gatilho de auditoria de cor - resolve/sinaliza confusão entre cores diferentes
+            classe, confianca = self.validar_cor_dominante(classe, confianca, recorte)
 
             resultados.append(
                 {
@@ -615,6 +671,68 @@ class Analise:
             return classe_corrigida, 1.0  # Confiança assume 100% por ser baseada em lei física
 
         # Caso contrário, mantém a resposta original da IA intacta
+        return classe_ia, confianca_ia
+
+    def validar_cor_dominante(self, classe_ia, confianca_ia, caminho_recorte):
+        """
+        Segunda camada de auditoria, complementar ao desempate físico por tamanho.
+        A auditoria por área (validar_desempate_fisico) só resolve confusão DENTRO da
+        mesma cor (ex: ficha_branca_5 vs dama_branca), porque usa tamanho do recorte,
+        e fichas de cores diferentes têm o mesmo tamanho físico.
+        Esta função cobre o caso que faltava: confusão ENTRE cores diferentes (ex: a IA
+        prever ficha_verde_20 quando a peça é na verdade branca ou preta), usando:
+        - Saturação (S) para detectar que a peça é neutra (branca/preta), não colorida.
+        - Valor/Brilho (V) para decidir entre branca (V alto) e preta (V baixo).
+        - Área do recorte (mesma lógica de validar_desempate_fisico) para decidir
+          entre Ficha (grande) e Dama (pequena) dentro da cor já identificada.
+        Calibrado com amostras reais: fichas brancas medidas em S=18-27, V=224-233,
+        bem diferente da faixa de qualquer ficha colorida (S>60 tipicamente).
+        """
+        LIMIAR_CONFIANCA_COR = 0.60  # Só audita quando a IA já está em dúvida
+        LIMIAR_SATURACAO_NEUTRO = 40  # Abaixo disso, é branco/preto; acima, é cor viva
+        LIMIAR_VALOR_BRANCO = 130  # Acima disso é branco; abaixo é preto (V medido: brancas ~224-233)
+        LIMITE_AREA = 5500  # Mesmo limiar já calibrado em validar_desempate_fisico
+
+        if confianca_ia >= LIMIAR_CONFIANCA_COR:
+            return classe_ia, confianca_ia
+
+        imagem = cv2.imread(caminho_recorte)
+        if imagem is None:
+            return classe_ia, confianca_ia
+
+        hsv = cv2.cvtColor(imagem, cv2.COLOR_BGR2HSV)
+        altura_recorte, largura_recorte = hsv.shape[:2]
+
+        # Amostra só o miolo do recorte (30%-70%), evitando pegar a margem de fundo rosa
+        y1, y2 = int(altura_recorte * 0.30), int(altura_recorte * 0.70)
+        x1, x2 = int(largura_recorte * 0.30), int(largura_recorte * 0.70)
+        centro = hsv[y1:y2, x1:x2]
+
+        if centro.size == 0:
+            return classe_ia, confianca_ia
+
+        saturacao_media = float(np.median(centro[:, :, 1]))
+        valor_medio = float(np.median(centro[:, :, 2]))
+
+        classes_coloridas = ("ficha_vermelha_10", "ficha_verde_20", "ficha_azul_50")
+
+        # A IA previu uma classe COLORIDA, mas a saturação medida é de objeto NEUTRO (branco/preto)
+        if classe_ia in classes_coloridas and saturacao_media < LIMIAR_SATURACAO_NEUTRO:
+            area = largura_recorte * altura_recorte
+            cor_base = "branca" if valor_medio >= LIMIAR_VALOR_BRANCO else "preta"
+
+            if cor_base == "branca":
+                classe_corrigida = "dama_branca" if area < LIMITE_AREA else "ficha_branca_5"
+            else:
+                classe_corrigida = "dama_preta" if area < LIMITE_AREA else "ficha_preta_100"
+
+            print(f"\n  [!] AUDITORIA DE COR: IA previu {classe_ia} ({confianca_ia:.1%}), "
+                  f"mas saturacao medida ({saturacao_media:.0f}) e tipica de peca neutra.")
+            print(f"  [!] Prova de Cor: Valor(V)={valor_medio:.0f} -> {cor_base} | "
+                  f"Area={area}px -> {'dama' if area < LIMITE_AREA else 'ficha'}")
+            print(f"  [!] Decisao de Cor: Reclassificado definitivamente para -> {classe_corrigida}")
+            return classe_corrigida, 1.0  # Confiança assume 100% por ser baseada em medição física de cor
+
         return classe_ia, confianca_ia
 
     # "Desenha" a janelinha visual bonita no final que mostra as quantidades de cada peça detectada
@@ -935,11 +1053,11 @@ class Analise:
             blur,
             cv2.HOUGH_GRADIENT,
             dp=1.2,
-            minDist=50,      # Distância mínima entre os centros de dois círculos
-            param1=50,       # Sensibilidade das bordas
-            param2=25,       # Quantos "votos" o círculo precisa pra ser considerado real (menor acha mais, porém falsos)
-            minRadius=30,    # Raio mínimo da peça
-            maxRadius=90,    # Raio máximo da peça
+            minDist=50,  # Distância mínima entre os centros de dois círculos
+            param1=50,  # Sensibilidade das bordas
+            param2=25,  # Quantos "votos" o círculo precisa pra ser considerado real (menor acha mais, porém falsos)
+            minRadius=30,  # Raio mínimo da peça
+            maxRadius=90,  # Raio máximo da peça
         )
 
         recortes = []
@@ -999,7 +1117,7 @@ class Analise:
         # Verifica se o contorno achado parece ou não com a peça do jogo
         for contorno in contornos:
             area = cv2.contourArea(contorno)
-            if area < 400: # Se for menor que 400 pixels, ignora (poeira, reflexo, etc.)
+            if area < 400:  # Se for menor que 400 pixels, ignora (poeira, reflexo, etc.)
                 continue
 
             perimetro = cv2.arcLength(contorno, True)
@@ -1123,7 +1241,7 @@ class Analise:
                 """,
                 (caminho_foto, contagem_json, criado_em),
             )
-            analise_id = cursor.lastrowid # Pega o ID único gerado para esta analise
+            analise_id = cursor.lastrowid  # Pega o ID único gerado para esta analise
 
             # Salva os itens individuais, atrelando eles à Análise mestre pelo "analise_id"
             for item in resultados:
@@ -1156,7 +1274,7 @@ class Analise:
 
                 self.processamento(frame)
                 frame_exibicao = self.desenhar_linhas_auxiliares(self.frame.copy())
-                # Coloca na tela os botões de atalho 
+                # Coloca na tela os botões de atalho
                 cv2.putText(
                     frame_exibicao,
                     "ESPACO: capturar | ENTER/C: capturar | Q/ESC: sair",
@@ -1190,8 +1308,9 @@ class Analise:
             self.imagem.release()
             cv2.destroyAllWindows()
 
-# Ponto de entrada padrão do Python. 
+
+# Ponto de entrada padrão do Python.
 # Quando você aperta para rodar este arquivo, é aqui que o código começa a trabalhar.
 if __name__ == "__main__":
-    obj = Analise() # Cria a classe inteira instanciando o sistema
-    obj.camera()    # Pede para abrir a webcam
+    obj = Analise()  # Cria a classe inteira instanciando o sistema
+    obj.camera()  # Pede para abrir a webcam

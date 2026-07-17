@@ -9,6 +9,12 @@ from collections import Counter
 # Importação de herança: Traz a classe Analise e a constante de categorias de dentro do arquivo complementar que comentamos acima
 from analisar_foto_final import Analise, CLASSES_OBJETOS
 
+# Quantidade de posicoes marcadas na folha que devem ser preenchidas com pecas da MESMA classe
+# a cada captura. Em vez de tirar 1 foto por peca/posicao, tira-se 1 foto com o lote inteiro
+# preenchido, e o proprio codigo separa e recorta cada peca individualmente (reaproveitando
+# a segmentacao por fundo rosa + Watershed ja existente na classe Analise).
+PECAS_POR_CAPTURA = 10
+
 
 # Classe ColetorDataset herda todas as variáveis e métodos contidos na classe mãe 'Analise' (Conceito de Programação Orientada a Objetos - Herança)
 class ColetorDataset(Analise):
@@ -107,11 +113,12 @@ class ColetorDataset(Analise):
         # Lista contendo todas as strings de texto ordenadas que comporão o menu na tela
         linhas = [
             "Teclas 1-7: selecionar classe",
-            "ESPACO: capturar e salvar no banco",
+            f"ESPACO: capturar lote de {PECAS_POR_CAPTURA} pecas",
             "T: atualizar modelo agora",
             "C: limpar memoria do dataset",
             "Q: sair",
             f"Classe atual: {self.rotulo_atual}",
+            f"Preencha as {PECAS_POR_CAPTURA} posicoes com esta classe",
             "Banco atual:",
         ]
 
@@ -188,9 +195,12 @@ class ColetorDataset(Analise):
             return
 
         print("Fluxo automatico de coleta iniciado.")
-        print("Escolha a classe com as teclas 1 a 7 e pressione ESPACO para capturar.")
+        print("Escolha a classe com as teclas 1 a 7.")
+        print(f"Preencha as {PECAS_POR_CAPTURA} posicoes marcadas na folha com pecas da MESMA classe selecionada.")
+        print("Pressione ESPACO para capturar a foto cheia. O codigo recorta cada peca automaticamente.")
         print("Cada recorte sera salvo em dataset/<classe>, registrado no banco SQLite e usado no treino automatico.")
-        print("ATENCAO: para coleta de dataset, coloque apenas objetos da classe selecionada na area da camera.")
+        print("ATENCAO: nao misture classes diferentes na mesma foto - todas as posicoes preenchidas nesta captura")
+        print("serao salvas como sendo da classe atualmente selecionada.")
 
         try:
             while True:
@@ -231,15 +241,15 @@ class ColetorDataset(Analise):
                 if tecla != 32:
                     continue
 
-                # --- PROCESSO DE CAPTURA DO EXEMPLO ---
+                # --- PROCESSO DE CAPTURA DO LOTE (10 pecas de uma vez) ---
                 nome_captura = time.strftime("captura_dataset_%Y%m%d_%H%M%S.png")
                 caminho_captura = os.path.join(self.pasta_capturas, nome_captura)
-                # Salva a captura total de tela contendo o exemplo da peça colocada na esteira
+                # Salva a captura total de tela contendo o lote de pecas colocado na esteira
                 cv2.imwrite(caminho_captura, self.frame)
 
-                print("ATENCAO: para coleta de dataset, coloque apenas objetos da classe selecionada na area da camera.")
-
-                # Executa em sequência os mesmos três métodos geométricos da classe mãe para isolar onde a peça está localizada na foto capturada
+                # Executa em sequência os mesmos três métodos geométricos da classe mãe para isolar
+                # cada peça do lote na foto capturada. detectar_objetos_por_fundo_rosa já separa
+                # peças coladas via Watershed antes de aplicar os filtros geométricos.
                 recortes = self.detectar_objetos_por_fundo_rosa(caminho_captura)
 
                 if len(recortes) == 0:
@@ -251,8 +261,26 @@ class ColetorDataset(Analise):
                     recortes = self.detectar_circulos_hough(caminho_captura)
 
                 if len(recortes) == 0:
-                    print("Nenhum recorte detectado nesta captura.")
+                    print("Nenhum recorte detectado nesta captura. Nada foi salvo.")
                     continue
+
+                qtd_encontrada = len(recortes)
+
+                # Validação de contagem: alerta se o lote não bateu com o esperado, mas ainda
+                # assim salva os recortes válidos encontrados (cada um é uma peça real da classe
+                # atual). Cabe ao usuário decidir se quer descartar manualmente essa leva depois,
+                # olhando o debug_detectados.png, caso a causa não seja óbvia.
+                if qtd_encontrada != PECAS_POR_CAPTURA:
+                    print(
+                        f"\n[ATENCAO] Esperado {PECAS_POR_CAPTURA} pecas nesta captura, "
+                        f"mas foram detectadas {qtd_encontrada}."
+                    )
+                    print(
+                        "Confira 'debug_detectados.png': pode haver posicao vazia, peca fora da "
+                        "area rosa, ou duas pecas coladas que o Watershed nao conseguiu separar."
+                    )
+                else:
+                    print(f"\nLote completo: {qtd_encontrada}/{PECAS_POR_CAPTURA} pecas detectadas.")
 
                 salvos = []
 
