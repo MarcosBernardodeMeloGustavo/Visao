@@ -588,7 +588,7 @@ class Analise:
 
         # Pega a lista de recortes encontrados e manda cada um para a IA analisar
         for recorte in recortes:
-            # 1. Classificação padrão pela Inteligência Artificial (sua função original)
+            # 1. Classificação padrão pela Inteligência Artificial
             classe, confianca = self.classificar_recorte_com_confianca(recorte)
 
             # 2. Coleta das dimensões físicas diretamente do arquivo de imagem recortada
@@ -598,11 +598,13 @@ class Analise:
             else:
                 altura_obj, largura_obj = 0, 0
 
-            # 3. Execução do gatilho de desempate físico (tamanho) - resolve confusão dentro da mesma cor
-            classe, confianca = self.validar_desempate_fisico(classe, confianca, largura_obj, altura_obj)
-
-            # 4. Execução do gatilho de auditoria de cor - resolve/sinaliza confusão entre cores diferentes
+            # 3. PRIMEIRO: Auditoria de cor - resolve confusões da IA entre cores (Preto vs Branco)
+            # Como a confiança da IA ainda está baixa (ex: 22%), essa função vai agir!
             classe, confianca = self.validar_cor_dominante(classe, confianca, recorte)
+
+            # 4. SEGUNDO: Desempate físico - resolve confusão de tamanho (Dama vs Ficha)
+            # Ela vai receber a cor já corrigida e jogar a confiança para 100% no final.
+            classe, confianca = self.validar_desempate_fisico(classe, confianca, largura_obj, altura_obj)
 
             resultados.append(
                 {
@@ -675,23 +677,13 @@ class Analise:
 
     def validar_cor_dominante(self, classe_ia, confianca_ia, caminho_recorte):
         """
-        Segunda camada de auditoria, complementar ao desempate físico por tamanho.
-        A auditoria por área (validar_desempate_fisico) só resolve confusão DENTRO da
-        mesma cor (ex: ficha_branca_5 vs dama_branca), porque usa tamanho do recorte,
-        e fichas de cores diferentes têm o mesmo tamanho físico.
-        Esta função cobre o caso que faltava: confusão ENTRE cores diferentes (ex: a IA
-        prever ficha_verde_20 quando a peça é na verdade branca ou preta), usando:
-        - Saturação (S) para detectar que a peça é neutra (branca/preta), não colorida.
-        - Valor/Brilho (V) para decidir entre branca (V alto) e preta (V baixo).
-        - Área do recorte (mesma lógica de validar_desempate_fisico) para decidir
-          entre Ficha (grande) e Dama (pequena) dentro da cor já identificada.
-        Calibrado com amostras reais: fichas brancas medidas em S=18-27, V=224-233,
-        bem diferente da faixa de qualquer ficha colorida (S>60 tipicamente).
+        Segunda camada de auditoria. Agora corrige tanto as confusões entre peças
+        coloridas e neutras, quanto as confusões da IA entre Preto e Branco.
         """
-        LIMIAR_CONFIANCA_COR = 0.60  # Só audita quando a IA já está em dúvida
-        LIMIAR_SATURACAO_NEUTRO = 40  # Abaixo disso, é branco/preto; acima, é cor viva
-        LIMIAR_VALOR_BRANCO = 130  # Acima disso é branco; abaixo é preto (V medido: brancas ~224-233)
-        LIMITE_AREA = 5500  # Mesmo limiar já calibrado em validar_desempate_fisico
+        LIMIAR_CONFIANCA_COR = 0.60
+        LIMIAR_SATURACAO_NEUTRO = 40
+        LIMIAR_VALOR_BRANCO = 130
+        LIMITE_AREA = 5500
 
         if confianca_ia >= LIMIAR_CONFIANCA_COR:
             return classe_ia, confianca_ia
@@ -703,7 +695,6 @@ class Analise:
         hsv = cv2.cvtColor(imagem, cv2.COLOR_BGR2HSV)
         altura_recorte, largura_recorte = hsv.shape[:2]
 
-        # Amostra só o miolo do recorte (30%-70%), evitando pegar a margem de fundo rosa
         y1, y2 = int(altura_recorte * 0.30), int(altura_recorte * 0.70)
         x1, x2 = int(largura_recorte * 0.30), int(largura_recorte * 0.70)
         centro = hsv[y1:y2, x1:x2]
@@ -714,27 +705,29 @@ class Analise:
         saturacao_media = float(np.median(centro[:, :, 1]))
         valor_medio = float(np.median(centro[:, :, 2]))
 
-        classes_coloridas = ("ficha_vermelha_10", "ficha_verde_20", "ficha_azul_50")
+        # Verifica se fisicamente a peça sob a câmera é NEUTRA (preta ou branca)
+        if saturacao_media < LIMIAR_SATURACAO_NEUTRO:
+            cor_fisica = "branca" if valor_medio >= LIMIAR_VALOR_BRANCO else "preta"
 
-        # A IA previu uma classe COLORIDA, mas a saturação medida é de objeto NEUTRO (branco/preto)
-        if classe_ia in classes_coloridas and saturacao_media < LIMIAR_SATURACAO_NEUTRO:
-            area = largura_recorte * altura_recorte
-            cor_base = "branca" if valor_medio >= LIMIAR_VALOR_BRANCO else "preta"
+            # Verifica qual foi a cor base que a IA sugeriu
+            cor_ia = "branca" if "branca" in classe_ia else ("preta" if "preta" in classe_ia else "colorida")
 
-            if cor_base == "branca":
-                classe_corrigida = "dama_branca" if area < LIMITE_AREA else "ficha_branca_5"
-            else:
-                classe_corrigida = "dama_preta" if area < LIMITE_AREA else "ficha_preta_100"
+            # Se a IA sugeriu uma cor diferente do que a física mostra, nós forçamos a correção
+            if cor_fisica != cor_ia:
+                area = largura_recorte * altura_recorte
 
-            print(f"\n  [!] AUDITORIA DE COR: IA previu {classe_ia} ({confianca_ia:.1%}), "
-                  f"mas saturacao medida ({saturacao_media:.0f}) e tipica de peca neutra.")
-            print(f"  [!] Prova de Cor: Valor(V)={valor_medio:.0f} -> {cor_base} | "
-                  f"Area={area}px -> {'dama' if area < LIMITE_AREA else 'ficha'}")
-            print(f"  [!] Decisao de Cor: Reclassificado definitivamente para -> {classe_corrigida}")
-            return classe_corrigida, 1.0  # Confiança assume 100% por ser baseada em medição física de cor
+                if cor_fisica == "branca":
+                    classe_corrigida = "dama_branca" if area < LIMITE_AREA else "ficha_branca_5"
+                else:
+                    classe_corrigida = "dama_preta" if area < LIMITE_AREA else "ficha_preta_100"
+
+                print(f"\n  [!] AUDITORIA DE COR: IA previu {classe_ia} ({confianca_ia:.1%})")
+                print(
+                    f"  [!] Prova Física: Peça é neutra (S={saturacao_media:.0f}). Brilho (V)={valor_medio:.0f} -> {cor_fisica.upper()}")
+                print(f"  [!] Decisão de Cor: Reclassificado para -> {classe_corrigida}")
+                return classe_corrigida, confianca_ia
 
         return classe_ia, confianca_ia
-
     # "Desenha" a janelinha visual bonita no final que mostra as quantidades de cada peça detectada
     def criar_painel_resultado(self, contagem):
         painel = np.zeros((355, 291, 3), dtype=np.uint8)
@@ -840,34 +833,30 @@ class Analise:
         altura, largura = imagem.shape[:2]
         area_imagem = altura * largura
 
-        # Converte a cor BGR (comum) para HSV (Matiz, Saturação e Valor) que é melhor para segmentar cores
+        # Converte BGR para HSV
         hsv = cv2.cvtColor(imagem, cv2.COLOR_BGR2HSV)
 
-        # Faixa ampla para rosa/magenta claro. A ficha vermelha fica fora por hue (matiz).
-        # Cria uma máscara onde o que for rosa vira branco e o resto preto.
+        # Faixa para o fundo rosa
         mascara_rosa = cv2.inRange(
             hsv,
-            np.array([135, 25, 70], dtype=np.uint8),
-            np.array([179, 255, 255], dtype=np.uint8),
+            np.array([135, 35, 70], dtype=np.uint8),
+            np.array([175, 255, 255], dtype=np.uint8),
         )
+        cv2.imwrite("debug_mascara.jpg", mascara_rosa)
 
-        # Operações morfológicas para "limpar" a máscara, preenchendo pequenos buracos ou removendo sujeiras.
+        # Limpeza morfológica do fundo rosa
         kernel_fundo = np.ones((9, 9), np.uint8)
         mascara_rosa = cv2.morphologyEx(mascara_rosa, cv2.MORPH_CLOSE, kernel_fundo)
         mascara_rosa = cv2.morphologyEx(mascara_rosa, cv2.MORPH_OPEN, kernel_fundo)
 
-        # Encontra contornos da máscara rosa (o próprio formato do fundo)
         contornos_fundo, _ = cv2.findContours(
-            mascara_rosa,
-            cv2.RETR_EXTERNAL,
-            cv2.CHAIN_APPROX_SIMPLE,
+            mascara_rosa, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
         )
 
         if not contornos_fundo:
             print("Fundo rosa nao encontrado.")
             return []
 
-        # Pega a maior área rosa encontrada (presume que é a esteira/mesa)
         contorno_fundo = max(contornos_fundo, key=cv2.contourArea)
         area_fundo = cv2.contourArea(contorno_fundo)
 
@@ -875,41 +864,50 @@ class Analise:
             print("Fundo rosa detectado pequeno demais para segmentacao confiavel.")
             return []
 
-        # Cria uma máscara sólida apenas do contorno do fundo principal
+        # Máscara sólida do fundo principal
         mascara_area_fundo = np.zeros((altura, largura), dtype=np.uint8)
         cv2.drawContours(mascara_area_fundo, [contorno_fundo], -1, 255, -1)
 
-        # O SEGREDO AQUI: Ele inverte a máscara rosa (o que não é rosa vira branco) e cruza com a área do fundo.
-        # Assim ele encontra objetos não-rosas que estão DENTRO da área rosa.
+        kernel_fechamento_borda = np.ones((71, 71), np.uint8)
+        mascara_area_fundo = cv2.morphologyEx(
+            mascara_area_fundo, cv2.MORPH_CLOSE, kernel_fechamento_borda
+        )
+
+        # Inverte a máscara rosa para isolar objetos na mesa
         mascara_objetos = cv2.bitwise_and(
             cv2.bitwise_not(mascara_rosa),
             mascara_area_fundo,
         )
 
-        # Limpa o resultado final
-        kernel_objetos = np.ones((5, 5), np.uint8)
-        mascara_objetos = cv2.morphologyEx(mascara_objetos, cv2.MORPH_OPEN, kernel_objetos)
-        mascara_objetos = cv2.morphologyEx(mascara_objetos, cv2.MORPH_CLOSE, kernel_objetos)
+        # CORREÇÃO 1: Kernel menor (7x7) impede a fusão entre fichas vizinhas
+        kernel_fechamento = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+        mascara_objetos = cv2.morphologyEx(
+            mascara_objetos, cv2.MORPH_CLOSE, kernel_fechamento
+        )
 
-        # Acha os contornos dos objetos descobertos
+        # Preenche furos internos mantendo o formato original da borda
+        contornos_solidos, _ = cv2.findContours(
+            mascara_objetos, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+        )
+        for c in contornos_solidos:
+            cv2.drawContours(mascara_objetos, [c], -1, 255, -1)
+
+        cv2.imwrite("debug_mascara_limpa.jpg", mascara_objetos)
+
+        # Busca os contornos dos objetos descobertos
         contornos, _ = cv2.findContours(
-            mascara_objetos,
-            cv2.RETR_EXTERNAL,
-            cv2.CHAIN_APPROX_SIMPLE,
+            mascara_objetos, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
         )
 
         recortes = []
         area_minima = max(450, int(area_imagem * 0.001))
         area_maxima = int(area_imagem * 0.20)
+        AREA_MAXIMA_PECA_UNICA = 9000
 
-        # =====================================================================
-        # INTEGRAÇÃO DO AUDITOR DE BLOBS (WATERSHED LOCALIZADO)
-        # =====================================================================
+        # CORREÇÃO 2: Separação rigorosa e reparo individual via Convex Hull
         novos_contornos = []
         for contorno in contornos:
             area = cv2.contourArea(contorno)
-
-            # Se for menor que a área mínima, descarta direto (sujeiras)
             if area < area_minima:
                 continue
 
@@ -921,59 +919,61 @@ class Analise:
             x, y, w, h = cv2.boundingRect(contorno)
             proporcao = w / float(h)
 
-            # CONDIÇÃO DE ATIVAÇÃO:
-            # Se o contorno falhar nas regras geométricas (forma irregular ou esticada)
-            # E tiver tamanho suficiente para conter pelo menos 1.5 peças (evita quebrar peças isoladas)
-            if (proporcao < 0.60 or proporcao > 1.40 or circularidade < 0.35) and area > (area_minima * 1.5):
-                print(
-                    f"\n  [!] BLOB DETECTADO (Área: {area:.0f}px | Proporção: {proporcao:.2f} | Circularidade: {circularidade:.2f})")
-                print("  [!] Executando Watershed cirúrgico para separar as peças...")
+            gatilho_forma = (
+                    proporcao < 0.60 or proporcao > 1.40 or circularidade < 0.35
+            )
+            gatilho_area = area > AREA_MAXIMA_PECA_UNICA
 
-                # Criamos uma máscara local contendo exclusivamente este contorno problemático
-                mascara_local = np.zeros(mascara_objetos.shape, dtype=np.uint8)
-                cv2.drawContours(mascara_local, [contorno], -1, 255, -1)
-
-                # Executa a separação apenas nessa região do blob
-                labels = self.separar_blob_fundido(mascara_local)
-                valores_unicos = np.unique(labels)
-
-                temp_conts = []
-                for val in valores_unicos:
-                    if val == 0:
-                        continue  # Ignora o fundo
-
-                    # Isola a submáscara da peça separada
-                    sub_mascara = (labels == val).astype(np.uint8) * 255
-                    sub_conts, _ = cv2.findContours(sub_mascara, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-                    if sub_conts:
-                        temp_conts.extend(sub_conts)
-
-                # Se o algoritmo conseguiu quebrar com sucesso em 2 ou mais peças circulares
-                if len(temp_conts) > 1:
-                    print(f"  [!] Sucesso! O blob foi subdividido em {len(temp_conts)} novas peças isoladas.")
-                    novos_contornos.extend(temp_conts)
+            if (gatilho_forma or gatilho_area) and area > (area_minima * 1.5):
+                if area <= AREA_MAXIMA_PECA_UNICA:
+                    # É apenas 1 peça com reflexo na borda: aplica Convex Hull individual
+                    novos_contornos.append(cv2.convexHull(contorno))
                 else:
-                    # Se falhar em subdividir, mantém o contorno original para avaliação posterior
-                    novos_contornos.append(contorno)
+                    # Peças fundidas: roda Watershed antes de qualquer Convex Hull
+                    print(
+                        f"\n  [!] BLOB DETECTADO (Área: {area:.0f}px) ->"
+                        " Executando Watershed..."
+                    )
+                    mascara_local = np.zeros(mascara_objetos.shape, dtype=np.uint8)
+                    cv2.drawContours(mascara_local, [contorno], -1, 255, -1)
+
+                    labels = self.separar_blob_fundido(mascara_local)
+                    valores_unicos = np.unique(labels)
+
+                    temp_conts = []
+                    for val in valores_unicos:
+                        if val == 0:
+                            continue
+                        sub_mascara = (labels == val).astype(np.uint8) * 255
+                        sub_conts, _ = cv2.findContours(
+                            sub_mascara, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+                        )
+                        if sub_conts:
+                            # Aplica Convex Hull INDIVIDUALMENTE em cada sub-peça
+                            temp_conts.extend(
+                                [cv2.convexHull(sc) for sc in sub_conts]
+                            )
+
+                    if len(temp_conts) > 1:
+                        novos_contornos.extend(temp_conts)
+                    else:
+                        novos_contornos.append(cv2.convexHull(contorno))
             else:
-                # Se a peça for normal ou pequena demais para ser um blob, mantém intacto
-                novos_contornos.append(contorno)
+                # Peça normal: aplica Convex Hull individual para garantir o círculo limpo
+                novos_contornos.append(cv2.convexHull(contorno))
 
-        # Substitui a lista de contornos pelos contornos filtrados e processados pelo Watershed
         contornos = novos_contornos
-        # =====================================================================
 
-        # Ordena os contornos (basicamente da esquerda pra direita, cima pra baixo)
+        # Ordena os contornos (cima para baixo, esquerda para direita)
         contornos = sorted(
             contornos,
             key=lambda c: (cv2.boundingRect(c)[1], cv2.boundingRect(c)[0]),
         )
 
-        # Analisa cada potencial objeto encontrado
+        # Recorta e desenha as caixas de seleção
         for contorno in contornos:
             area = cv2.contourArea(contorno)
 
-            # Se for muito pequeno ou muito grande, ignora (provavelmente é sujeira ou falha)
             if area < area_minima or area > area_maxima:
                 continue
 
@@ -981,16 +981,12 @@ class Analise:
             if perimetro == 0:
                 continue
 
-            # Calcula se a forma se parece com um círculo (peças redondas)
             circularidade = 4 * m.pi * area / (perimetro ** 2)
-            # Pega as coordenadas para desenhar um quadrado em volta do objeto
             x, y, w, h = cv2.boundingRect(contorno)
 
             if w < 20 or h < 20:
                 continue
 
-            # Verifica a proporção (Largura/Altura). Se não for próximo a 1 (um quadrado perfeito),
-            # significa que não é uma peça redonda vista de cima, então descarta.
             proporcao = w / float(h)
             if proporcao < 0.60 or proporcao > 1.40:
                 continue
@@ -998,24 +994,20 @@ class Analise:
             if circularidade < 0.35:
                 continue
 
-            # Adiciona uma margem extra no recorte para a peça não ficar apertada
             margem = 15
             x1 = max(x - margem, 0)
             y1 = max(y - margem, 0)
             x2 = min(x + w + margem, largura)
             y2 = min(y + h + margem, altura)
 
-            # Recorta exatamente o quadradinho da foto original onde a peça está
             recorte = imagem_original[y1:y2, x1:x2]
             if recorte.size == 0:
                 continue
 
-            # Salva esse pequeno recorte no HD para a IA poder analisá-lo e adiciona na lista
             caminho_recorte = self._proximo_caminho_recorte()
             cv2.imwrite(caminho_recorte, recorte)
             recortes.append(caminho_recorte)
 
-            # Desenha quadrados verdes na imagem de "debug" para você ver onde o sistema encontrou peças
             indice_visual = len(recortes) - 1
             cv2.rectangle(imagem_debug, (x1, y1), (x2, y2), (0, 255, 0), 2)
             cv2.putText(
@@ -1028,7 +1020,6 @@ class Analise:
                 2,
             )
 
-        # Salva a foto cheia de quadrados verdes para facilitar o entendimento caso algo dê errado
         caminho_debug = os.path.join(self.pasta_debug, "debug_detectados.png")
         cv2.imwrite(caminho_debug, imagem_debug)
 
@@ -1036,7 +1027,7 @@ class Analise:
         print(f"Imagem debug salva em: {caminho_debug}")
         return recortes
 
-    # Terceiro método de busca: Usa a função clássica HoughCircles do OpenCV (matemática pura para círculos)
+        # Terceiro método de busca: Usa a função clássica HoughCircles do OpenCV (matemática pura para círculos)
     def detectar_circulos_hough(self, caminho_foto):
         imagem = cv2.imread(caminho_foto)
 
@@ -1207,6 +1198,7 @@ class Analise:
                     self.ruido_base = 0
                     print("Background salvo com camera estabilizada.")
                     return True
+
 
     # Compara a imagem atual em cinza com a imagem salva de background (fundo)
     # Útil para sistemas que ativam sozinhos quando você coloca algo sob a câmera
