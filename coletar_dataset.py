@@ -55,7 +55,8 @@ class ColetorDataset(Analise):
 
         # Laço síncrono rígido que trava a tela aguardando uma decisão consciente de digitação do usuário
         while True:
-            tecla = cv2.waitKey(0) & 0xFF  # waitKey(0) pausa o programa por tempo indeterminado até uma tecla ser pressionada
+            tecla = cv2.waitKey(
+                0) & 0xFF  # waitKey(0) pausa o programa por tempo indeterminado até uma tecla ser pressionada
 
             if tecla in (ord("s"), ord("S")):
                 break  # Confirmação concedida, quebra o laço e inicia a exclusão
@@ -95,7 +96,8 @@ class ColetorDataset(Analise):
 
     # Lê o código numérico ASCII pressionado e verifica se corresponde a um atalho de classe cadastrado de 1 a 7
     def selecionar_classe(self, tecla):
-        texto_tecla = chr(tecla)  # Transforma o código numérico inteiro ASCII no caractere string legível correspondente
+        texto_tecla = chr(
+            tecla)  # Transforma o código numérico inteiro ASCII no caractere string legível correspondente
 
         for atalho, classe, descricao in CLASSES_OBJETOS:
             if texto_tecla == atalho:
@@ -114,6 +116,7 @@ class ColetorDataset(Analise):
         linhas = [
             "Teclas 1-7: selecionar classe",
             f"ESPACO: capturar lote de {PECAS_POR_CAPTURA} pecas",
+            "U: sincronizar quarentena com o banco",
             "T: atualizar modelo agora",
             "C: limpar memoria do dataset",
             "Q: sair",
@@ -188,6 +191,51 @@ class ColetorDataset(Analise):
         self.contagens_dataset[self.classe_atual] += 1
         return destino
 
+    # MÉTODOS DE INTEGRAÇÃO COM A QUARENTENA
+    def sincronizar_quarentena(self):
+        pasta_quarentena = os.path.join(self.base_dir, "Quarentena")
+
+        if not os.path.exists(pasta_quarentena):
+            print("\n[!] Pasta 'Quarentena' nao encontrada. Nenhuma imagem para sincronizar.")
+            return
+
+        print("\n=========================================")
+        print("  SINCRONIZANDO QUARENTENA COM O BANCO   ")
+        print("=========================================")
+
+        imagens_sincronizadas = 0
+        classe_original = self.classe_atual  # Guarda a classe atual para não bagunçar o estado do usuário
+
+        for _, classe, _ in CLASSES_OBJETOS:
+            caminho_classe_quarentena = os.path.join(pasta_quarentena, classe)
+
+            if not os.path.exists(caminho_classe_quarentena):
+                continue
+
+            # Lista todos os recortes de imagem (png) contidos na subpasta desta classe na Quarentena
+            arquivos = [f for f in os.listdir(caminho_classe_quarentena) if f.endswith(".png")]
+
+            for nome_arquivo in arquivos:
+                caminho_arquivo = os.path.join(caminho_classe_quarentena, nome_arquivo)
+
+                # Forçamos temporariamente a classe atual no coletor para que o salvar_amostra_dataset
+                # saiba exatamente em qual pasta colocar o arquivo e qual rótulo salvar no SQLite
+                self.classe_atual = classe
+
+                # Reaproveitamos o metodo robusto existente para transferir a foto e registrar no banco
+                destino = self.salvar_amostra_dataset(caminho_arquivo, "quarentena_auditada")
+
+                if destino is not None:
+                    imagens_sincronizadas += 1
+                    # Se salvou corretamente no dataset, podemos excluir da quarentena
+                    os.remove(caminho_arquivo)
+
+        # Restaura a classe de visualização para a que o usuário estava operando
+        self.classe_atual = classe_original
+
+        print(f"\n[✓] Sincronizacao concluida! {imagens_sincronizadas} novas imagens injetadas no Banco/Dataset.")
+        print("=========================================\n")
+
     # Loop de interação principal da câmera modificado e focado na rotina contínua de alimentação e captação de dados
     def camera(self):
         if not self.imagem.isOpened():
@@ -198,6 +246,7 @@ class ColetorDataset(Analise):
         print("Escolha a classe com as teclas 1 a 7.")
         print(f"Preencha as {PECAS_POR_CAPTURA} posicoes marcadas na folha com pecas da MESMA classe selecionada.")
         print("Pressione ESPACO para capturar a foto cheia. O codigo recorta cada peca automaticamente.")
+        print("Pressione U para puxar e validar as fotos que estao na pasta Quarentena.")
         print("Cada recorte sera salvo em dataset/<classe>, registrado no banco SQLite e usado no treino automatico.")
         print("ATENCAO: nao misture classes diferentes na mesma foto - todas as posicoes preenchidas nesta captura")
         print("serao salvas como sendo da classe atualmente selecionada.")
@@ -222,8 +271,13 @@ class ColetorDataset(Analise):
                 if tecla in (ord("q"), 27):
                     break
 
+                # Atalho para Sincronizar Quarentena: Tecla 'u'
+                if tecla in (ord("u"), ord("U")):
+                    self.sincronizar_quarentena()
+                    continue
+
                 # Atalho para Treinar Manualmente: Tecla 't' força a IA a reanalisar as pastas e reconstruir o cérebro treinado imediatamente
-                if tecla == ord("t"):
+                if tecla in (ord("t"), ord("T")):
                     self.atualizar_modelo_automaticamente()
                     continue
 
@@ -285,8 +339,11 @@ class ColetorDataset(Analise):
                 salvos = []
 
                 # Itera sobre os pedaços isolados encontrados e os arquiva movendo-os para as respectivas pastas de rótulo selecionado do dataset
-                for recorte in recortes:
-                    destino = self.salvar_amostra_dataset(recorte, caminho_captura)
+                # (os métodos de detecção agora devolvem {"caminho", "area_px"} em vez de
+                # só o caminho — aqui só o caminho é necessário, a área é usada nas
+                # auditorias físicas de analisar_foto_final.py)
+                for objeto in recortes:
+                    destino = self.salvar_amostra_dataset(objeto["caminho"], caminho_captura)
                     if destino is not None:
                         salvos.append(destino)
 
@@ -303,7 +360,7 @@ class ColetorDataset(Analise):
 
                 # Nota de desenvolvimento original: O gatilho de retreino automático após cada captura foi deixado desativado (comentado) por padrão
                 # para evitar travamentos indesejados da câmera, visto que treinar uma IA consome muito poder de processamento computacional
-                #self.atualizar_modelo_automaticamente()
+                # self.atualizar_modelo_automaticamente()
         finally:
             # Encerra de forma segura as comunicações de hardware da câmera e destrói as janelas gráficas de vídeo geradas
             self.imagem.release()
