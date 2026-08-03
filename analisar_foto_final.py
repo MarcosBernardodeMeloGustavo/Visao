@@ -76,16 +76,21 @@ VALIDATION_SPLIT = 0.2
 # ==============================================================================
 # METADADOS DE INTERFACE GRÁFICA (PAINEL VISUAL DE RESULTADOS)
 # ==============================================================================
+# ==============================================================================
+# METADADOS DE INTERFACE GRÁFICA (PAINEL VISUAL DE RESULTADOS)
+# ==============================================================================
 METADADOS_RESULTADO = {
     "ficha_branca_5": {
         "linhas": ["PECAS BRANCAS NUMERADAS"],
+        "singular": ["PECA BRANCA NUMERADA"],
         "badge": "5",
         "badge_bg": (243, 243, 243),
         "badge_fg": (88, 94, 108),
         "badge_borda": (201, 201, 201),
     },
     "ficha_vermelha_10": {
-        "linhas": ["PECAS VERMELHAS", "NUMERADAS"],
+        "linhas": ["PECAS VERMELHAS NUMERADAS"],
+        "singular": ["PECA VERMELHA NUMERADA"],
         "badge": "10",
         "badge_bg": (88, 89, 230),
         "badge_fg": (255, 255, 255),
@@ -93,6 +98,7 @@ METADADOS_RESULTADO = {
     },
     "ficha_verde_20": {
         "linhas": ["PECAS VERDES NUMERADAS"],
+        "singular": ["PECA VERDE NUMERADA"],
         "badge": "20",
         "badge_bg": (84, 172, 72),
         "badge_fg": (255, 255, 255),
@@ -100,6 +106,7 @@ METADADOS_RESULTADO = {
     },
     "ficha_azul_50": {
         "linhas": ["PECAS AZUIS NUMERADAS"],
+        "singular": ["PECA AZUL NUMERADA"],
         "badge": "50",
         "badge_bg": (205, 133, 59),
         "badge_fg": (255, 255, 255),
@@ -107,6 +114,7 @@ METADADOS_RESULTADO = {
     },
     "ficha_preta_100": {
         "linhas": ["PECAS PRETAS NUMERADAS"],
+        "singular": ["PECA PRETA NUMERADA"],
         "badge": "100",
         "badge_bg": (40, 44, 51),
         "badge_fg": (255, 255, 255),
@@ -114,6 +122,7 @@ METADADOS_RESULTADO = {
     },
     "dama_branca": {
         "linhas": ["PECAS BRANCAS SOLIDAS"],
+        "singular": ["PECA BRANCA SOLIDA"],
         "badge": "",
         "badge_bg": (245, 245, 245),
         "badge_fg": (255, 255, 255),
@@ -121,6 +130,7 @@ METADADOS_RESULTADO = {
     },
     "dama_preta": {
         "linhas": ["PECAS PRETAS SOLIDAS"],
+        "singular": ["PECA PRETA SOLIDA"],
         "badge": "",
         "badge_bg": (35, 37, 41),
         "badge_fg": (255, 255, 255),
@@ -796,68 +806,148 @@ class Analise:
     # RENDERIZAÇÃO DA INTERFACE GRÁFICA DO PAINEL DE RESULTADOS
     # --------------------------------------------------------------------------
     def criar_painel_resultado(self, contagem):
-        painel = np.zeros((355, 291, 3), dtype=np.uint8)
+        # Altura expandida (425px) para acomodar a nova área de soma e o divisor
+        painel = np.zeros((425, 295, 3), dtype=np.uint8)
 
-        for y in range(painel.shape[0]):
-            mistura = y / float(painel.shape[0] - 1)
-            cor_esquerda = np.array([247, 248, 247], dtype=np.float32)
-            cor_direita = np.array([228, 222, 215], dtype=np.float32)
-            cor = cor_esquerda * (1.0 - mistura) + cor_direita * mistura
-            painel[y, :, :] = cor.astype(np.uint8)
+        # Fundo claro levemente aquecido (off-white) idêntico ao modelo
+        painel[:] = (248, 246, 243)
 
-        cv2.rectangle(painel, (0, 0), (290, 354), (214, 210, 204), 1)
+        # Borda externa do painel
+        cv2.rectangle(painel, (0, 0), (294, 424), (220, 215, 210), 1)
 
-        y = 32
+        y = 30
         for _, classe, _ in CLASSES_OBJETOS:
             meta = METADADOS_RESULTADO[classe]
             quantidade = int(contagem.get(classe, 0))
 
-            centro = (31, y)
+            # 1. Badge / Ícone da Esquerda (Círculo)
+            centro = (28, y)
             cv2.circle(painel, centro, 13, meta["badge_bg"], -1, lineType=cv2.LINE_AA)
             cv2.circle(painel, centro, 13, meta["badge_borda"], 1, lineType=cv2.LINE_AA)
 
             if meta["badge"]:
-                deslocamento_x = -8 if len(meta["badge"]) >= 3 else -6
+                deslocamento_x = -8 if len(meta["badge"]) >= 3 else (-6 if len(meta["badge"]) == 2 else -4)
                 cv2.putText(
                     painel,
                     meta["badge"],
-                    (centro[0] + deslocamento_x, centro[1] + 5),
+                    (centro[0] + deslocamento_x, centro[1] + 4),
                     cv2.FONT_HERSHEY_SIMPLEX,
-                    0.45,
+                    0.42,
                     meta["badge_fg"],
                     2,
                     lineType=cv2.LINE_AA,
                 )
 
-            texto_y = y - 3 if len(meta["linhas"]) == 1 else y - 8
-            for linha in meta["linhas"]:
+            # 2. Rótulo da Peça (Ajusta Singular / Plural dinamicamente)
+            linhas = meta["singular"] if quantidade == 1 and "singular" in meta else meta["linhas"]
+            texto_y = y - 2 if len(linhas) == 1 else y - 8
+            for linha in linhas:
                 cv2.putText(
                     painel,
                     linha,
-                    (57, texto_y),
+                    (52, texto_y),
                     cv2.FONT_HERSHEY_SIMPLEX,
-                    0.56,
-                    (76, 81, 90),
+                    0.43,
+                    (58, 62, 70),
                     2,
                     lineType=cv2.LINE_AA,
                 )
-                texto_y += 18
+                texto_y += 16
 
-            quantidade_texto = str(quantidade)
-            largura_texto = len(quantidade_texto) * 14
-            x_quantidade = 270 - largura_texto
+            # 3. Pílula de Quantidade (Direita)
+            qtd_str = str(quantidade)
+            px1, py1, px2, py2 = 252, y - 11, 282, y + 11
+            cv2.rectangle(painel, (px1, py1), (px2, py2), (235, 235, 235), -1, lineType=cv2.LINE_AA)
+
+            largura_txt = len(qtd_str) * 8
+            x_txt = px1 + (px2 - px1 - largura_txt) // 2
             cv2.putText(
                 painel,
-                quantidade_texto,
-                (x_quantidade, y + 6),
+                qtd_str,
+                (x_txt, y + 4),
                 cv2.FONT_HERSHEY_SIMPLEX,
-                0.72,
-                (76, 81, 90),
+                0.50,
+                (35, 38, 42),
                 2,
                 lineType=cv2.LINE_AA,
             )
 
-            y += 49
+            y += 46
+
+        # --- SEPARADOR VISUAL TRACEJADO ---
+        y_div = 352
+        for x_dash in range(15, 280, 8):
+            cv2.line(painel, (x_dash, y_div), (x_dash + 4, y_div), (200, 200, 200), 1, lineType=cv2.LINE_AA)
+
+        # --- CÁLCULO AUTOMÁTICO DO VALOR MONETÁRIO DAS FICHAS NUMERADAS ---
+        VALORES_FICHAS = {
+            "ficha_branca_5": 5,
+            "ficha_vermelha_10": 10,
+            "ficha_verde_20": 20,
+            "ficha_azul_50": 50,
+            "ficha_preta_100": 100,
+        }
+        # Considera estritamente os dados já calculados (contagem) e exclui as damas
+        total_monetario = sum(int(contagem.get(k, 0)) * valor for k, valor in VALORES_FICHAS.items())
+
+        # --- NOVA SEÇÃO DE EXIBIÇÃO DA SOMA ---
+        y_total = 388
+        centro_total = (28, y_total)
+
+        # Badge escuro com ícone Somatório (Sigma)
+        cv2.circle(painel, centro_total, 13, (42, 45, 52), -1, lineType=cv2.LINE_AA)
+
+        pontos_sigma = np.array([
+            [32, y_total - 6],
+            [23, y_total - 6],
+            [27, y_total],
+            [23, y_total + 6],
+            [32, y_total + 6]
+        ], np.int32)
+        cv2.polylines(painel, [pontos_sigma], False, (255, 255, 255), 2, lineType=cv2.LINE_AA)
+
+        # Texto descritivo da soma
+        cv2.putText(
+            painel,
+            "SOMA DOS VALORES DAS",
+            (52, y_total - 6),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.41,
+            (58, 62, 70),
+            2,
+            lineType=cv2.LINE_AA,
+        )
+        cv2.putText(
+            painel,
+            "PECAS NUMERADAS",
+            (52, y_total + 10),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.41,
+            (58, 62, 70),
+            2,
+            lineType=cv2.LINE_AA,
+        )
+
+        # Container do Valor Total
+        total_str = str(total_monetario)
+        largura_pílula = max(34, len(total_str) * 10 + 10)
+        px1_t, px2_t = 282 - largura_pílula, 282
+        py1_t, py2_t = y_total - 12, y_total + 12
+
+        cv2.rectangle(painel, (px1_t, py1_t), (px2_t, py2_t), (235, 235, 235), -1, lineType=cv2.LINE_AA)
+
+        largura_txt_t = len(total_str) * 9
+        x_txt_t = px1_t + (px2_t - px1_t - largura_txt_t) // 2
+        cv2.putText(
+            painel,
+            total_str,
+            (x_txt_t, y_total + 5),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            (20, 22, 26),
+            2,
+            lineType=cv2.LINE_AA,
+        )
 
         return painel
 
@@ -922,6 +1012,49 @@ class Analise:
         # --- CÁLCULO DA DIFERENÇA RELATIVA PIXEL A PIXEL ---
         diferenca_cor = cv2.absdiff(fundo_ref, imagem)
         diferenca_cinza = cv2.cvtColor(diferenca_cor, cv2.COLOR_BGR2GRAY)
+        # --- CÁLCULO DA DIFERENÇA RELATIVA PIXEL A PIXEL ---
+        diferenca_cor = cv2.absdiff(fundo_ref, imagem)
+        diferenca_cinza = cv2.cvtColor(diferenca_cor, cv2.COLOR_BGR2GRAY)
+
+        # =====================================================================
+        # NOVA LÓGICA DE ROI (OPÇÃO 1): Isolar apenas o interior da folha rosa
+        # =====================================================================
+        # 1. Utiliza a mesma lógica de amostragem HSV da calibração para achar a folha no fundo
+        hsv_fundo = cv2.cvtColor(fundo_ref, cv2.COLOR_BGR2HSV)
+        y1_amostra, y2_amostra = int(altura * 0.35), int(altura * 0.65)
+        x1_amostra, x2_amostra = int(largura * 0.35), int(largura * 0.65)
+        amostra_fundo = hsv_fundo[y1_amostra:y2_amostra, x1_amostra:x2_amostra]
+
+        if amostra_fundo.size > 0:
+            matiz_medio = float(np.median(amostra_fundo[:, :, 0]))
+            saturacao_media = float(np.median(amostra_fundo[:, :, 1]))
+
+            # Limites HSV dinâmicos baseados na iluminação atual
+            limite_inferior = np.array([max(matiz_medio - 15, 0), max(saturacao_media - 70, 30), 30], dtype=np.uint8)
+            limite_superior = np.array([min(matiz_medio + 15, 179), 255, 255], dtype=np.uint8)
+
+            mascara_folha_roi = cv2.inRange(hsv_fundo, limite_inferior, limite_superior)
+
+            contornos_folha, _ = cv2.findContours(mascara_folha_roi, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+            if contornos_folha:
+                maior_contorno_folha = max(contornos_folha, key=cv2.contourArea)
+
+                # 2. Cria uma máscara preta e desenha a folha preenchida em branco
+                mascara_roi_interna = np.zeros_like(diferenca_cinza)
+                cv2.drawContours(mascara_roi_interna, [maior_contorno_folha], -1, 255, thickness=cv2.FILLED)
+
+                # 3. Erode a máscara (margem de segurança para dentro).
+                # Um kernel 15x15 ou 21x21 arranca as bordas/fita adesiva sem afetar o centro.
+                kernel_erosao_roi = np.ones((10, 10), np.uint8)
+                mascara_roi_interna = cv2.erode(mascara_roi_interna, kernel_erosao_roi, iterations=1)
+
+                # 4. Aplica a máscara: tudo o que for borda externa zera (fica preto) na diferença
+                diferenca_cinza = cv2.bitwise_and(diferenca_cinza, diferenca_cinza, mask=mascara_roi_interna)
+        # =====================================================================
+
+        # Binarização: oscilações pequenas de luz (<28) viram 0; modificações reais (fichas) viram 255
+        _, mascara_objetos = cv2.threshold(diferenca_cinza, 28, 255, cv2.THRESH_BINARY)
 
         # Binarização: oscilações pequenas de luz (<28) viram 0; modificações reais (fichas) viram 255
         _, mascara_objetos = cv2.threshold(diferenca_cinza, 28, 255, cv2.THRESH_BINARY)
